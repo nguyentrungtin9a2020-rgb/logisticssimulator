@@ -1,0 +1,925 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Logistics Educational Simulator Pro</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    
+    <!-- Tích hợp thư viện Bản đồ Leaflet -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+    <style>
+        /* Custom scrollbar for order list */
+        .custom-scroll::-webkit-scrollbar { width: 6px; }
+        .custom-scroll::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 4px; }
+        
+        /* CSS cho icon xe tải trên bản đồ thực */
+        .truck-marker {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            border-radius: 50%;
+            box-shadow: 0 4px 6px -1px rgb(0 0 0 / 0.1);
+            transition: all 0.1s linear;
+        }
+        .hub-marker {
+            background-color: #4f46e5;
+            color: white;
+            border: 2px solid white;
+            border-radius: 8px;
+            text-align: center;
+            font-weight: bold;
+            box-shadow: 0 4px 6px rgb(0 0 0 / 0.2);
+        }
+    </style>
+</head>
+<body class="bg-slate-100 text-gray-800 font-sans min-h-screen p-4 md:p-6 lg:p-8">
+
+<div class="max-w-[1400px] mx-auto">
+    <!-- HEADER -->
+    <header class="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white p-4 rounded-2xl shadow-sm border border-gray-200 mb-6">
+        <div class="flex items-center gap-3">
+            <div class="bg-blue-600 p-3 rounded-xl shadow-md"><i data-lucide="graduation-cap" class="text-white w-6 h-6"></i></div>
+            <div>
+                <h1 class="font-black text-xl text-gray-800 tracking-tight">Logistics Simulator Pro</h1>
+                <p class="text-sm text-gray-500 font-medium">Mô phỏng Vận hành, Rủi ro & Cấu trúc chi phí</p>
+            </div>
+        </div>
+
+        <!-- BẢNG ĐIỀU KHIỂN SỰ KIỆN (THỜI TIẾT/GIAO THÔNG) -->
+        <div class="flex items-center gap-3 bg-slate-50 p-2 rounded-xl border border-gray-200">
+            <button id="notificationBtn" class="relative p-2 text-gray-500 hover:text-blue-600 transition-colors" onclick="toggleNotifications()">
+                <i data-lucide="bell" class="w-5 h-5"></i>
+                <span id="notifBadge" class="absolute top-0 right-0 w-2.5 h-2.5 bg-red-500 rounded-full border-2 border-slate-50 hidden"></span>
+                
+                <!-- Popup Thông báo -->
+                <div id="notifPopup" class="absolute top-full right-0 mt-2 w-72 bg-white rounded-xl shadow-xl border border-gray-100 hidden z-50 text-left">
+                    <div class="p-3 border-b border-gray-100 font-bold text-gray-800 text-sm flex justify-between items-center">
+                        Thông báo hệ thống
+                        <span id="notifClear" class="text-xs text-blue-600 cursor-pointer font-normal hover:underline" onclick="clearNotifications(event)">Đánh dấu đã đọc</span>
+                    </div>
+                    <div id="notifList" class="max-h-64 overflow-y-auto custom-scroll p-2">
+                        <div class="text-center text-gray-400 py-4 text-xs">Không có thông báo mới</div>
+                    </div>
+                </div>
+            </button>
+            <div class="w-px h-6 bg-gray-300"></div>
+            <span class="text-xs font-bold text-gray-500 uppercase tracking-wider ml-2">Môi trường:</span>
+            <select id="weatherSim" class="p-2 border border-gray-300 rounded-lg outline-none text-sm font-bold cursor-pointer transition-colors" onchange="changeWeather()">
+                <option value="1" class="text-green-600">☀️ Bình thường (100% Tốc độ)</option>
+                <option value="0.5" class="text-orange-600">🌧️ Mưa lớn (50% Tốc độ)</option>
+                <option value="0.2" class="text-red-600">🚗 Kẹt xe nặng (20% Tốc độ)</option>
+            </select>
+        </div>
+    </header>
+
+    <div class="grid grid-cols-1 xl:grid-cols-12 gap-6">
+        
+        <!-- ================= CỘT TRÁI: FORM ĐẶT ĐƠN ================= -->
+        <div class="xl:col-span-4 space-y-6">
+            <form id="orderForm" class="bg-white p-5 lg:p-6 rounded-2xl shadow-sm border border-gray-200 space-y-6">
+                
+                <!-- 1. Thông tin hàng hóa -->
+                <div>
+                    <h2 class="text-base font-bold mb-3 border-b pb-2 flex items-center gap-2 text-gray-800"><i data-lucide="package" class="w-5 h-5 text-blue-600"></i> Thông số hàng hóa</h2>
+                    <div class="grid grid-cols-2 gap-3">
+                        <div class="col-span-2">
+                            <input type="text" id="cusName" required placeholder="Tên khách hàng..." class="w-full p-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none text-sm font-medium">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-bold text-gray-500 mb-1 uppercase tracking-wider">Khối lượng (kg)</label>
+                            <input type="number" id="itemWeight" min="1" max="50" value="2" class="w-full p-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none text-sm font-bold" onchange="updateSummary()">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-bold text-gray-500 mb-1 uppercase tracking-wider">Loại hàng</label>
+                            <select id="itemType" class="w-full p-2.5 border border-gray-300 rounded-xl outline-none text-sm font-bold" onchange="updateSummary()">
+                                <option value="normal">Thông thường</option>
+                                <option value="doc">Tài liệu</option>
+                                <option value="fragile">Dễ vỡ (+20% phí)</option>
+                            </select>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 2. Lộ trình -->
+                <div>
+                    <h2 class="text-base font-bold mb-3 border-b pb-2 flex items-center gap-2 text-gray-800"><i data-lucide="map" class="w-5 h-5 text-blue-600"></i> Tuyến đường (Từ Kho Q1)</h2>
+                    <select id="destination" class="w-full p-3 border border-gray-300 rounded-xl outline-none bg-slate-50 text-sm font-bold" onchange="updateSummary()">
+                        <!-- Value = ID Điểm đến, Khoảng cách km -->
+                        <option value="Q3,3">Quận 3 (Cách 3 km)</option>
+                        <option value="Q4,5">Quận 4 (Cách 5 km)</option>
+                        <option value="Q7,8" selected>Quận 7 (Cách 8 km)</option>
+                        <option value="BT,6">Bình Thạnh (Cách 6 km)</option>
+                        <option value="TD,15">Thủ Đức (Cách 15 km)</option>
+                        <option value="GV,12">Gò Vấp (Cách 12 km)</option>
+                        <option value="TB,9">Tân Bình (Cách 9 km)</option>
+                    </select>
+                </div>
+
+                <!-- 3. Phương thức vận chuyển -->
+                <div>
+                    <h2 class="text-base font-bold mb-3 border-b pb-2 flex items-center gap-2 text-gray-800"><i data-lucide="truck" class="w-5 h-5 text-blue-600"></i> Gói dịch vụ</h2>
+                    <div class="space-y-3">
+                        <label class="relative flex cursor-pointer rounded-xl border border-gray-200 bg-white p-3 shadow-sm hover:border-blue-500 has-[:checked]:border-blue-600 has-[:checked]:bg-blue-50 transition-all">
+                            <input type="radio" name="service" value="express" class="peer sr-only" checked onchange="updateSummary()">
+                            <div class="flex-1">
+                                <span class="font-bold text-orange-600 flex items-center gap-1 mb-1"><i data-lucide="zap" class="w-4 h-4"></i> Hỏa tốc (40 km/h)</span>
+                                <p class="text-[11px] text-gray-500 font-medium">Giao ngay lập tức. Phí cơ bản cao.</p>
+                            </div>
+                            <div class="absolute right-3 top-1/2 -translate-y-1/2 hidden peer-checked:block text-blue-600"><i data-lucide="check-circle-2" class="w-5 h-5"></i></div>
+                        </label>
+
+                        <label class="relative flex cursor-pointer rounded-xl border border-gray-200 bg-white p-3 shadow-sm hover:border-blue-500 has-[:checked]:border-blue-600 has-[:checked]:bg-blue-50 transition-all">
+                            <input type="radio" name="service" value="fast" class="peer sr-only" onchange="updateSummary()">
+                            <div class="flex-1">
+                                <span class="font-bold text-blue-600 flex items-center gap-1 mb-1"><i data-lucide="timer" class="w-4 h-4"></i> Nhanh (25 km/h)</span>
+                                <p class="text-[11px] text-gray-500 font-medium">Gom đơn 30p. Tối ưu hóa chi phí tuyến.</p>
+                            </div>
+                            <div class="absolute right-3 top-1/2 -translate-y-1/2 hidden peer-checked:block text-blue-600"><i data-lucide="check-circle-2" class="w-5 h-5"></i></div>
+                        </label>
+
+                        <label class="relative flex cursor-pointer rounded-xl border border-gray-200 bg-white p-3 shadow-sm hover:border-blue-500 has-[:checked]:border-blue-600 has-[:checked]:bg-blue-50 transition-all">
+                            <input type="radio" name="service" value="standard" class="peer sr-only" onchange="updateSummary()">
+                            <div class="flex-1">
+                                <span class="font-bold text-emerald-600 flex items-center gap-1 mb-1"><i data-lucide="box" class="w-4 h-4"></i> Tiêu chuẩn (15 km/h)</span>
+                                <p class="text-[11px] text-gray-500 font-medium">Xử lý tại Hub 2h. Chi phí thấp nhất.</p>
+                            </div>
+                            <div class="absolute right-3 top-1/2 -translate-y-1/2 hidden peer-checked:block text-blue-600"><i data-lucide="check-circle-2" class="w-5 h-5"></i></div>
+                        </label>
+                    </div>
+                </div>
+
+                <!-- 4. Minh bạch Cấu trúc giá (Bảng đen) -->
+                <div class="bg-gray-900 text-white p-4 rounded-xl shadow-inner relative overflow-hidden">
+                    <!-- Icon trang trí -->
+                    <i data-lucide="calculator" class="absolute -bottom-4 -right-2 w-20 h-20 text-gray-800 opacity-50"></i>
+                    
+                    <h3 class="text-[10px] font-bold text-gray-400 mb-3 uppercase tracking-widest">Cấu trúc chi phí & Thời gian</h3>
+                    
+                    <div class="space-y-1.5 relative z-10">
+                        <div class="flex justify-between items-center text-xs text-gray-300">
+                            <span>Phí cơ bản:</span>
+                            <span id="calcBase" class="font-mono">15.000đ</span>
+                        </div>
+                        <div class="flex justify-between items-center text-xs text-gray-300">
+                            <span>Phí khoảng cách (<span id="calcDistLabel">8</span>km):</span>
+                            <span id="calcDistFee" class="font-mono">+ 16.000đ</span>
+                        </div>
+                        <div class="flex justify-between items-center text-xs text-gray-300">
+                            <span>Phí vượt cân (<span id="calcWeightLabel">1</span>kg dư):</span>
+                            <span id="calcWeightFee" class="font-mono">+ 2.000đ</span>
+                        </div>
+                        <div class="flex justify-between items-center text-xs text-gray-300" id="fragileRow" style="display:none;">
+                            <span class="text-orange-400">Phụ phí dễ vỡ (20%):</span>
+                            <span id="calcFragileFee" class="font-mono text-orange-400">+ 5.000đ</span>
+                        </div>
+                    </div>
+
+                    <div class="border-t border-gray-700 mt-3 pt-3 relative z-10 flex flex-col gap-1">
+                        <div class="flex justify-between items-end">
+                            <span class="text-xs text-gray-400">TỔNG CƯỚC:</span>
+                            <span class="font-black text-xl text-green-400 font-mono" id="sumPrice">38.000đ</span>
+                        </div>
+                        <div class="flex justify-between items-end">
+                            <span class="text-xs text-gray-400">ETA DỰ KIẾN:</span>
+                            <span class="font-bold text-base text-orange-400" id="sumEta">1 giờ 20 phút</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Nút Action -->
+                <button type="submit" class="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-3.5 rounded-xl flex justify-center items-center gap-2 transition text-base shadow-lg shadow-blue-600/30">
+                    <i data-lucide="rocket" class="w-5 h-5"></i> Bắt đầu Giao Hàng
+                </button>
+            </form>
+        </div>
+
+        <!-- ================= CỘT PHẢI: MAP & DANH SÁCH ================= -->
+        <div class="xl:col-span-8 flex flex-col gap-6">
+            
+            <!-- KPI Dashboard -->
+            <div class="grid grid-cols-3 gap-4">
+                <div class="bg-white p-4 rounded-2xl border border-gray-200 shadow-sm flex items-center gap-4">
+                    <div class="bg-indigo-100 text-indigo-600 p-3 rounded-xl"><i data-lucide="wallet" class="w-6 h-6"></i></div>
+                    <div>
+                        <p class="text-xs font-bold text-gray-500 uppercase">Doanh thu</p>
+                        <p class="text-xl font-black text-gray-800" id="kpiRevenue">0đ</p>
+                    </div>
+                </div>
+                <div class="bg-white p-4 rounded-2xl border border-gray-200 shadow-sm flex items-center gap-4">
+                    <div class="bg-blue-100 text-blue-600 p-3 rounded-xl"><i data-lucide="truck" class="w-6 h-6"></i></div>
+                    <div>
+                        <p class="text-xs font-bold text-gray-500 uppercase">Đang di chuyển</p>
+                        <p class="text-xl font-black text-gray-800" id="kpiTransit">0</p>
+                    </div>
+                </div>
+                <div class="bg-white p-4 rounded-2xl border border-gray-200 shadow-sm flex items-center gap-4">
+                    <div class="bg-emerald-100 text-emerald-600 p-3 rounded-xl"><i data-lucide="package-check" class="w-6 h-6"></i></div>
+                    <div>
+                        <p class="text-xs font-bold text-gray-500 uppercase">Đã hoàn thành</p>
+                        <p class="text-xl font-black text-emerald-600" id="kpiDelivered">0</p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Bản đồ Live Map với Leaflet -->
+            <div class="bg-white rounded-2xl border border-gray-200 shadow-sm p-4 relative h-[400px] flex flex-col z-0">
+                <div class="flex justify-between items-center mb-2 z-10 relative">
+                    <h2 class="font-bold text-gray-800 flex items-center gap-2"><i data-lucide="map" class="text-blue-600 w-5 h-5"></i> Bản đồ GPS thực tế (Live)</h2>
+                    <span class="text-xs font-bold text-blue-600 bg-blue-50 border border-blue-200 px-2 py-1 rounded shadow-sm">1 giây thực = 10 phút ảo</span>
+                </div>
+                
+                <!-- Vùng chứa Leaflet Map -->
+                <div id="mapArea" class="flex-1 rounded-xl border border-gray-300 relative overflow-hidden shadow-inner z-0"></div>
+            </div>
+
+            <!-- Danh sách Đơn hàng -->
+            <div class="bg-white rounded-2xl border border-gray-200 shadow-sm flex-1 flex flex-col overflow-hidden min-h-[300px]">
+                <div class="p-4 border-b border-gray-100 flex justify-between items-center bg-slate-50">
+                    <h2 class="font-bold text-gray-800 flex items-center gap-2"><i data-lucide="list-ordered" class="text-blue-600 w-5 h-5"></i> Tiến trình đơn hàng</h2>
+                </div>
+                <div id="orderList" class="p-4 overflow-y-auto custom-scroll flex-1 space-y-3">
+                    <div class="text-center text-gray-400 py-10 flex flex-col items-center h-full justify-center">
+                        <i data-lucide="inbox" class="w-12 h-12 mb-2 opacity-50"></i>
+                        <p class="text-sm">Chưa có vận đơn nào được tạo.</p>
+                    </div>
+                </div>
+            </div>
+
+        </div>
+    </div>
+</div>
+
+<!-- ================= CHATBOT AI ĐIỀU PHỐI ================= -->
+<div class="fixed bottom-6 right-6 z-[100] flex flex-col items-end">
+    <!-- Chat Window -->
+    <div id="chatWindow" class="bg-white w-80 sm:w-96 rounded-2xl shadow-2xl border border-gray-200 mb-4 hidden flex-col overflow-hidden transition-all duration-300 origin-bottom-right">
+        <!-- Header -->
+        <div class="bg-blue-600 p-4 text-white flex justify-between items-center">
+            <div class="flex items-center gap-2">
+                <i data-lucide="bot" class="w-5 h-5"></i>
+                <span class="font-bold text-sm">AI Điều Phối (LogiBot)</span>
+            </div>
+            <button onclick="toggleChat()" class="text-white hover:text-gray-200 transition-colors"><i data-lucide="x" class="w-5 h-5"></i></button>
+        </div>
+        <!-- Body -->
+        <div id="chatBody" class="p-4 h-72 overflow-y-auto custom-scroll flex flex-col gap-4 bg-slate-50 text-sm">
+            <!-- Default Bot Msg -->
+            <div class="flex gap-2 items-start">
+                <div class="w-8 h-8 rounded-full bg-blue-100 flex items-center justify-center shrink-0 text-blue-600"><i data-lucide="bot" class="w-4 h-4"></i></div>
+                <div class="bg-white p-3 rounded-2xl rounded-tl-none border border-gray-100 text-gray-700 shadow-sm leading-relaxed">
+                    Chào bạn! Tôi là AI Điều Phối. Bạn có muốn đồng bộ tình hình <b>Thời tiết & Giao thông thực tế</b> ngay lúc này vào hệ thống không?
+                    <div class="mt-3 flex flex-col gap-2">
+                        <button onclick="handleQuickReply('Sync')" class="bg-blue-50 text-blue-700 border border-blue-200 px-3 py-2 rounded-xl font-bold hover:bg-blue-100 transition-colors text-xs text-left shadow-sm">
+                            <span class="flex items-center gap-1.5"><i data-lucide="radar" class="w-4 h-4"></i> Kiểm tra thực tế ngay</span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <!-- Input -->
+        <div class="p-3 bg-white border-t border-gray-100 flex gap-2 items-center">
+            <input type="text" id="chatInput" placeholder="Nhắn tin cho LogiBot..." class="flex-1 bg-gray-50 border border-gray-200 rounded-xl px-4 py-2.5 text-sm outline-none focus:border-blue-500 transition-colors" onkeypress="handleChatEnter(event)">
+            <button onclick="sendChatMessage()" class="bg-blue-600 text-white w-10 h-10 rounded-xl flex items-center justify-center hover:bg-blue-700 transition-colors shrink-0 shadow-sm"><i data-lucide="send" class="w-4 h-4 ml-0.5"></i></button>
+        </div>
+    </div>
+    
+    <!-- Floating Button -->
+    <button onclick="toggleChat()" class="bg-blue-600 text-white w-14 h-14 rounded-full shadow-xl hover:bg-blue-700 hover:scale-105 transition-all flex items-center justify-center relative">
+        <i data-lucide="message-square-text" class="w-6 h-6"></i>
+        <span class="absolute top-0 right-0 w-3.5 h-3.5 bg-red-500 border-2 border-white rounded-full"></span>
+    </button>
+</div>
+
+<script>
+    lucide.createIcons();
+
+    // ==========================================
+    // DATA & CẤU HÌNH MÔ PHỎNG (TỌA ĐỘ GPS THỰC TẾ LEAFLET)
+    // ==========================================
+    
+    // Tọa độ thật tại TP.HCM
+    const LOCATIONS = {
+        'HUB': { lat: 10.7769, lng: 106.7009, name: 'Kho Q1' },
+        'Q3':  { lat: 10.7833, lng: 106.6833, name: 'Quận 3' },
+        'Q4':  { lat: 10.7580, lng: 106.7082, name: 'Quận 4' },
+        'Q7':  { lat: 10.7342, lng: 106.7218, name: 'Quận 7' },
+        'BT':  { lat: 10.8015, lng: 106.7073, name: 'Bình Thạnh' },
+        'TD':  { lat: 10.8506, lng: 106.7717, name: 'Thủ Đức' },
+        'GV':  { lat: 10.8298, lng: 106.6773, name: 'Gò Vấp' },
+        'TB':  { lat: 10.8016, lng: 106.6547, name: 'Tân Bình' }
+    };
+
+    const SERVICES = {
+        'express': { name: 'Hỏa tốc', speed: 40, processMins: 5, basePrice: 20000, ratePerKm: 3000, ratePerKg: 3000, color: 'text-orange-600', truckClass: 'bg-orange-500' },
+        'fast':    { name: 'Nhanh', speed: 25, processMins: 30, basePrice: 15000, ratePerKm: 1500, ratePerKg: 2000, color: 'text-blue-600', truckClass: 'bg-blue-500' },
+        'standard':{ name: 'Tiêu chuẩn', speed: 15, processMins: 120, basePrice: 10000, ratePerKm: 1000, ratePerKg: 1000, color: 'text-emerald-600', truckClass: 'bg-emerald-500' }
+    };
+
+    let orders = [];
+    let orderCount = 0;
+    let totalRevenue = 0;
+    const SIMULATION_SPEED = 600; 
+    let gameTime = Date.now(); 
+    let weatherMultiplier = 1.0; 
+    let notifications = [];
+    let unreadNotifs = 0;
+
+    // Biến lưu trữ đối tượng Bản đồ và Marker của Leaflet
+    let map;
+    let mapMarkers = {}; // Lưu marker xe tải theo ID đơn hàng
+    let mapLines = {}; // Lưu đường nối (Route) theo ID đơn hàng
+
+    function initMap() {
+        // Tạo bản đồ, focus vào Kho Q1
+        map = L.map('mapArea').setView([LOCATIONS.HUB.lat, LOCATIONS.HUB.lng], 13);
+
+        // Nguồn dữ liệu Google Maps Đường phố
+        const googleStreets = L.tileLayer('http://mt0.google.com/vt/lyrs=m&hl=vi&x={x}&y={y}&z={z}', {
+            attribution: '© Google Maps',
+            maxZoom: 20,
+        });
+
+        // Nguồn dữ liệu Google Maps Vệ tinh (Có nhãn đường)
+        const googleHybrid = L.tileLayer('http://mt0.google.com/vt/lyrs=s,h&hl=vi&x={x}&y={y}&z={z}', {
+            attribution: '© Google Maps Satellite',
+            maxZoom: 20,
+        });
+
+        // Mặc định chọn đường phố
+        googleStreets.addTo(map);
+
+        // Thêm nút chuyển đổi 2 loại bản đồ ở góc phải
+        const baseMaps = {
+            "🗺️ Google Phố": googleStreets,
+            "🌍 Google Vệ Tinh": googleHybrid
+        };
+        L.control.layers(baseMaps).addTo(map);
+
+        // Vẽ Điểm kho tổng (HUB)
+        const hubIcon = L.divIcon({
+            html: `<div class="hub-marker flex items-center justify-center w-10 h-10"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m2 7 4.41-4.41A2 2 0 0 1 7.83 2h8.34a2 2 0 0 1 1.42.59L22 7"/><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><path d="M15 22v-4a2 2 0 0 0-2-2h-2a2 2 0 0 0-2 2v4"/><path d="M2 7h20"/><path d="M22 7v3a2 2 0 0 1-2 2v0a2.7 2.7 0 0 1-1.59-.63.7.7 0 0 0-.82 0A2.7 2.7 0 0 1 16 12a2.7 2.7 0 0 1-1.59-.63.7.7 0 0 0-.82 0A2.7 2.7 0 0 1 12 12a2.7 2.7 0 0 1-1.59-.63.7.7 0 0 0-.82 0A2.7 2.7 0 0 1 8 12a2.7 2.7 0 0 1-1.59-.63.7.7 0 0 0-.82 0A2.7 2.7 0 0 1 4 12v0a2 2 0 0 1-2-2V7"/></svg></div>
+                   <div style="font-size: 10px; font-weight: bold; background: rgba(255,255,255,0.9); padding: 2px 4px; border-radius: 4px; margin-top: 4px; white-space: nowrap; border: 1px solid #ccc; box-shadow: 0 1px 3px rgba(0,0,0,0.2); margin-left: -10px;">Kho Q1</div>`,
+            className: '',
+            iconSize: [40, 40],
+            iconAnchor: [20, 20]
+        });
+        L.marker([LOCATIONS.HUB.lat, LOCATIONS.HUB.lng], { icon: hubIcon }).addTo(map);
+
+        // Vẽ các quận đích đến (Mặc định)
+        for (const [key, loc] of Object.entries(LOCATIONS)) {
+            if (key !== 'HUB') {
+                const destIcon = L.divIcon({
+                    html: `<div style="width: 12px; height: 12px; background: #94a3b8; border: 2px solid white; border-radius: 50%; box-shadow: 0 2px 4px rgba(0,0,0,0.3);"></div>
+                           <div style="font-size: 9px; font-weight: bold; background: rgba(255,255,255,0.8); padding: 1px 4px; border-radius: 4px; margin-top: 4px; white-space: nowrap; margin-left: -15px;">${loc.name}</div>`,
+                    className: '',
+                    iconSize: [12, 12],
+                    iconAnchor: [6, 6]
+                });
+                L.marker([loc.lat, loc.lng], { icon: destIcon }).addTo(map);
+            }
+        }
+    }
+
+    // Khởi động bản đồ khi tải trang
+    window.addEventListener('DOMContentLoaded', initMap);
+
+
+    // ==========================================
+    // LOGIC FORM & CÔNG THỨC TÍNH GIÁ ĐỘNG
+    // ==========================================
+    function formatMoney(num) {
+        return num.toLocaleString('vi-VN') + 'đ';
+    }
+
+    function calculateOrderData() {
+        const weight = parseInt(document.getElementById('itemWeight').value) || 1;
+        const type = document.getElementById('itemType').value;
+        const destVal = document.getElementById('destination').value.split(',');
+        const destId = destVal[0];
+        const distance = parseFloat(destVal[1]);
+        const serviceKey = document.querySelector('input[name="service"]:checked').value;
+        
+        const sInfo = SERVICES[serviceKey];
+
+        // Tính giá
+        const basePrice = sInfo.basePrice;
+        const distFee = distance * sInfo.ratePerKm;
+        const overWeight = Math.max(0, weight - 1); 
+        const weightFee = overWeight * sInfo.ratePerKg;
+        
+        let subTotal = basePrice + distFee + weightFee;
+        let fragileFee = 0;
+        if (type === 'fragile') {
+            fragileFee = subTotal * 0.2; // Phụ thu dễ vỡ 20%
+        }
+        const totalPrice = subTotal + fragileFee;
+
+        // Tính ETA ảo
+        const travelMins = (distance / sInfo.speed) * 60;
+        const totalEtaMins = sInfo.processMins + travelMins;
+
+        return { weight, type, destId, distance, serviceKey, sInfo, basePrice, distFee, overWeight, weightFee, fragileFee, totalPrice, totalEtaMins };
+    }
+
+    function updateSummary() {
+        const data = calculateOrderData();
+
+        // Cập nhật DOM
+        document.getElementById('calcBase').innerText = formatMoney(data.basePrice);
+        document.getElementById('calcDistLabel').innerText = data.distance;
+        document.getElementById('calcDistFee').innerText = '+ ' + formatMoney(data.distFee);
+        document.getElementById('calcWeightLabel').innerText = data.overWeight;
+        document.getElementById('calcWeightFee').innerText = '+ ' + formatMoney(data.weightFee);
+
+        const fragileRow = document.getElementById('fragileRow');
+        if (data.type === 'fragile') {
+            fragileRow.style.display = 'flex';
+            document.getElementById('calcFragileFee').innerText = '+ ' + formatMoney(data.fragileFee);
+        } else {
+            fragileRow.style.display = 'none';
+        }
+
+        document.getElementById('sumPrice').innerText = formatMoney(data.totalPrice);
+
+        let etaText = '';
+        const mins = Math.round(data.totalEtaMins);
+        if (mins >= 60) {
+            etaText = `${Math.floor(mins/60)} giờ ${mins%60} phút`;
+        } else {
+            etaText = `${mins} phút`;
+        }
+        document.getElementById('sumEta').innerText = etaText;
+    }
+
+    updateSummary();
+
+    window.changeWeather = function() {
+        weatherMultiplier = parseFloat(document.getElementById('weatherSim').value);
+    };
+
+    document.getElementById('orderForm').addEventListener('submit', function(e) {
+        e.preventDefault();
+        
+        const cusName = document.getElementById('cusName').value;
+        const data = calculateOrderData();
+        
+        orderCount++;
+        const orderId = 'DH' + String(orderCount).padStart(4, '0');
+
+        const newOrder = {
+            id: orderId,
+            cusName: cusName,
+            destId: data.destId,
+            destName: document.getElementById('destination').options[document.getElementById('destination').selectedIndex].text.split('(')[0],
+            serviceInfo: data.sInfo,
+            price: data.totalPrice,
+            distance: data.distance,
+            createdAt: gameTime,
+            processDurationMs: data.sInfo.processMins * 60 * 1000,
+            status: 'processing',
+            travelProgress: 0,
+            notifiedAlmostThere: false, // Flag để check xem đã gửi thông báo chưa
+            currentLat: LOCATIONS['HUB'].lat,
+            currentLng: LOCATIONS['HUB'].lng
+        };
+
+        orders.unshift(newOrder);
+        totalRevenue += data.totalPrice;
+        document.getElementById('kpiRevenue').innerText = formatMoney(totalRevenue);
+        renderOrders();
+    });
+
+    // LOOP CHÍNH: Chạy 10 lần 1 giây thực
+    setInterval(() => {
+        gameTime += 100 * SIMULATION_SPEED; 
+        updatePhysics();
+        renderMap(); // Cập nhật marker Leaflet
+        renderOrdersDynamic(); 
+    }, 100);
+
+    function updatePhysics() {
+        let activeTransit = 0;
+        let activeDelivered = 0;
+
+        orders.forEach(order => {
+            if (order.status === 'delivered') {
+                activeDelivered++;
+                return;
+            }
+
+            const timeSinceCreated = gameTime - order.createdAt;
+
+            if (order.status === 'processing') {
+                if (timeSinceCreated >= order.processDurationMs) {
+                    order.status = 'transit'; 
+                    order.transitStartTime = gameTime;
+                }
+            }
+            
+            if (order.status === 'transit') {
+                activeTransit++;
+                const dest = LOCATIONS[order.destId];
+                
+                const actualSpeedKms = (order.serviceInfo.speed * weatherMultiplier) / 3600;
+                const timeInTransitMs = gameTime - order.transitStartTime;
+                const distanceCovered = actualSpeedKms * (timeInTransitMs / 1000);
+                
+                let progressPercent = (distanceCovered / order.distance) * 100;
+                
+                // Tính thời gian còn lại (thực tế trong game) tính bằng phút
+                const timeRemainingMins = ((order.distance - distanceCovered) / actualSpeedKms) * 60;
+
+                // Gửi thông báo nếu còn <= 10 phút ảo và chưa gửi
+                if (timeRemainingMins > 0 && timeRemainingMins <= 10 && !order.notifiedAlmostThere) {
+                    addNotification(`Đơn hàng <b>${order.id}</b> sắp đến ${order.destName}. Vui lòng chuẩn bị nhận hàng!`, 'info');
+                    order.notifiedAlmostThere = true;
+                }
+
+                if (progressPercent >= 100) {
+                    progressPercent = 100;
+                    order.status = 'delivered';
+                    addNotification(`Giao thành công đơn hàng <b>${order.id}</b> cho ${order.cusName}.`, 'success');
+                }
+
+                order.travelProgress = progressPercent;
+                // Cập nhật tọa độ GPS Lat/Lng dựa trên phần trăm quãng đường
+                order.currentLat = LOCATIONS['HUB'].lat + (dest.lat - LOCATIONS['HUB'].lat) * (progressPercent / 100);
+                order.currentLng = LOCATIONS['HUB'].lng + (dest.lng - LOCATIONS['HUB'].lng) * (progressPercent / 100);
+            }
+        });
+
+        document.getElementById('kpiTransit').innerText = activeTransit;
+        document.getElementById('kpiDelivered').innerText = activeDelivered;
+    }
+
+    function renderMap() {
+        if (!map) return;
+
+        orders.forEach(order => {
+            if (order.status === 'transit') {
+                // Nếu xe tải chưa có trên bản đồ thì tạo mới marker
+                if (!mapMarkers[order.id]) {
+                    const truckHtml = `
+                        <div class="truck-marker ${order.serviceInfo.truckClass} text-white p-1.5 ring-2 ring-white/80" style="width: 28px; height: 28px;">
+                            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M10 17h4V5H2v12h3"/><path d="M20 17h2v-3.34a4 4 0 0 0-1.17-2.83L19 9h-5"/><path d="M14 17h1"/><circle cx="7.5" cy="17.5" r="2.5"/><circle cx="17.5" cy="17.5" r="2.5"/></svg>
+                        </div>
+                        ${weatherMultiplier < 1 ? '<div style="position: absolute; top: -15px; right: -5px; font-size: 14px; animation: bounce 1s infinite;">⚠️</div>' : ''}
+                    `;
+                    
+                    const customIcon = L.divIcon({
+                        html: truckHtml,
+                        className: '',
+                        iconSize: [28, 28],
+                        iconAnchor: [14, 14]
+                    });
+
+                    mapMarkers[order.id] = L.marker([order.currentLat, order.currentLng], { icon: customIcon }).addTo(map);
+                    
+                    // Vẽ thêm đường đứt nét biểu diễn lộ trình từ Kho tới Đích
+                    const dest = LOCATIONS[order.destId];
+                    let lineColor = order.serviceInfo.name === 'Hỏa tốc' ? '#f97316' : (order.serviceInfo.name === 'Nhanh' ? '#3b82f6' : '#10b981');
+                    mapLines[order.id] = L.polyline([
+                        [LOCATIONS.HUB.lat, LOCATIONS.HUB.lng],
+                        [dest.lat, dest.lng]
+                    ], { color: lineColor, dashArray: '5, 8', weight: 3, opacity: 0.6 }).addTo(map);
+
+                } else {
+                    // Cập nhật vị trí mượt mà bằng Leaflet setLatLng
+                    mapMarkers[order.id].setLatLng([order.currentLat, order.currentLng]);
+                    
+                    // Cập nhật icon cảnh báo nếu thời tiết đổi
+                    const currentIcon = mapMarkers[order.id].getIcon();
+                    const hasAlert = currentIcon.options.html.includes('⚠️');
+                    const needsAlert = weatherMultiplier < 1;
+                    
+                    if(hasAlert !== needsAlert) {
+                         const truckHtml = `
+                            <div class="truck-marker ${order.serviceInfo.truckClass} text-white p-1.5 ring-2 ring-white/80" style="width: 28px; height: 28px;">
+                                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M10 17h4V5H2v12h3"/><path d="M20 17h2v-3.34a4 4 0 0 0-1.17-2.83L19 9h-5"/><path d="M14 17h1"/><circle cx="7.5" cy="17.5" r="2.5"/><circle cx="17.5" cy="17.5" r="2.5"/></svg>
+                            </div>
+                            ${needsAlert ? '<div style="position: absolute; top: -15px; right: -5px; font-size: 14px; animation: bounce 1s infinite;">⚠️</div>' : ''}
+                        `;
+                        mapMarkers[order.id].setIcon(L.divIcon({ html: truckHtml, className: '', iconSize: [28, 28], iconAnchor: [14, 14] }));
+                    }
+                }
+            } else if (order.status === 'delivered') {
+                // Xóa marker và đường line khi đã giao xong
+                if (mapMarkers[order.id]) {
+                    map.removeLayer(mapMarkers[order.id]);
+                    delete mapMarkers[order.id];
+                }
+                if (mapLines[order.id]) {
+                    map.removeLayer(mapLines[order.id]);
+                    delete mapLines[order.id];
+                }
+            }
+        });
+    }
+
+    function renderOrders() {
+        const listContainer = document.getElementById('orderList');
+        if (orders.length === 0) return;
+
+        let html = '';
+        orders.forEach(order => {
+            html += `
+                <div id="card-${order.id}" class="border border-gray-200 rounded-xl p-4 bg-white shadow-sm transition-all hover:border-blue-300">
+                    <div class="flex justify-between items-center mb-2">
+                        <span class="font-black text-sm text-gray-800">${order.id} - ${order.cusName}</span>
+                        <span class="${order.serviceInfo.color} bg-slate-50 border border-slate-100 px-2 py-0.5 rounded text-[10px] font-bold uppercase">
+                            ${order.serviceInfo.name}
+                        </span>
+                    </div>
+                    
+                    <div class="flex items-center gap-2 mb-3 text-xs font-medium text-gray-500 bg-gray-50 p-2 rounded-lg border border-gray-100">
+                        <i data-lucide="map-pin" class="w-3.5 h-3.5"></i> Kho Q1 <i data-lucide="arrow-right" class="w-3 h-3 text-gray-400"></i> ${order.destName} (${order.distance}km)
+                    </div>
+
+                    <div class="space-y-1">
+                        <div class="flex justify-between text-xs font-bold">
+                            <span id="statusTxt-${order.id}" class="text-blue-600">Đang chuẩn bị hàng...</span>
+                            <span id="progressTxt-${order.id}" class="text-gray-500">0%</span>
+                        </div>
+                        <div class="w-full bg-gray-100 h-2 rounded-full overflow-hidden border border-gray-200/50">
+                            <div id="bar-${order.id}" class="h-full ${order.serviceInfo.truckClass} transition-all duration-100 ease-linear" style="width: 0%"></div>
+                        </div>
+                    </div>
+                </div>
+            `;
+        });
+
+        listContainer.innerHTML = html;
+        lucide.createIcons({ root: listContainer });
+    }
+
+    function renderOrdersDynamic() {
+        orders.forEach(order => {
+            const statusEl = document.getElementById(`statusTxt-${order.id}`);
+            const barEl = document.getElementById(`bar-${order.id}`);
+            const progEl = document.getElementById(`progressTxt-${order.id}`);
+            
+            if (!statusEl) return;
+
+            if (order.status === 'processing') {
+                const timeLeftVirtual = order.processDurationMs - (gameTime - order.createdAt);
+                const timeLeftRealSec = Math.max(0, Math.round((timeLeftVirtual / 1000) / (SIMULATION_SPEED * 10)));
+                statusEl.innerHTML = `<span class="flex items-center gap-1 text-gray-500"><i data-lucide="package-search" class="w-3 h-3"></i> Gom hàng/Chờ tài xế (${timeLeftRealSec}s)</span>`;
+                barEl.style.width = '0%';
+                progEl.innerText = '0%';
+            } 
+            else if (order.status === 'transit') {
+                const isSlow = weatherMultiplier < 1;
+                statusEl.innerHTML = `<span class="flex items-center gap-1 ${isSlow ? 'text-orange-500' : 'text-blue-600'}">
+                    <i data-lucide="truck" class="w-3 h-3"></i> Đang giao ${isSlow ? '(Chậm)' : ''}
+                </span>`;
+                barEl.style.width = `${order.travelProgress}%`;
+                progEl.innerText = `${Math.floor(order.travelProgress)}%`;
+            } 
+            else if (order.status === 'delivered') {
+                statusEl.innerHTML = `<span class="flex items-center gap-1 text-emerald-600"><i data-lucide="check-circle" class="w-3 h-3"></i> Hoàn thành</span>`;
+                barEl.style.width = `100%`;
+                barEl.className = 'h-full bg-emerald-500'; 
+                progEl.innerText = '100%';
+            }
+        });
+    }
+
+    // ==========================================
+    // LOGIC THÔNG BÁO (NOTIFICATIONS)
+    // ==========================================
+    function addNotification(message, type = 'info') {
+        const id = Date.now();
+        const timeStr = new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit', second:'2-digit' });
+        
+        let iconHtml = type === 'success' 
+            ? '<i data-lucide="check-circle" class="w-4 h-4 text-emerald-500 mt-0.5"></i>' 
+            : '<i data-lucide="bell-ring" class="w-4 h-4 text-blue-500 mt-0.5"></i>';
+
+        const notifItem = {
+            id: id,
+            html: `
+                <div class="flex gap-2 p-2 hover:bg-slate-50 rounded-lg mb-1 border-b border-gray-50 last:border-0 transition-colors cursor-default">
+                    <div class="shrink-0">${iconHtml}</div>
+                    <div class="flex-1">
+                        <p class="text-xs text-gray-700 leading-snug">${message}</p>
+                        <span class="text-[10px] text-gray-400 font-medium">${timeStr}</span>
+                    </div>
+                </div>
+            `
+        };
+
+        notifications.unshift(notifItem);
+        if (notifications.length > 20) notifications.pop(); // Giữ tối đa 20 thông báo
+        
+        unreadNotifs++;
+        renderNotifications();
+
+        // Optional: Hiện toast popup nổi lên màn hình 3s (Tùy chọn)
+        showToast(message, type);
+    }
+
+    function renderNotifications() {
+        const listEl = document.getElementById('notifList');
+        const badgeEl = document.getElementById('notifBadge');
+
+        if (notifications.length === 0) {
+            listEl.innerHTML = '<div class="text-center text-gray-400 py-4 text-xs">Không có thông báo mới</div>';
+        } else {
+            listEl.innerHTML = notifications.map(n => n.html).join('');
+            lucide.createIcons({ root: listEl });
+        }
+
+        if (unreadNotifs > 0) {
+            badgeEl.classList.remove('hidden');
+        } else {
+            badgeEl.classList.add('hidden');
+        }
+    }
+
+    window.toggleNotifications = function() {
+        const popup = document.getElementById('notifPopup');
+        popup.classList.toggle('hidden');
+        if (!popup.classList.contains('hidden')) {
+            unreadNotifs = 0; // Đánh dấu đã đọc khi mở
+            renderNotifications();
+        }
+    };
+
+    window.clearNotifications = function(e) {
+        e.stopPropagation(); // Tránh đóng popup khi click
+        notifications = [];
+        unreadNotifs = 0;
+        renderNotifications();
+    };
+
+    // Ẩn popup khi click ra ngoài
+    document.addEventListener('click', function(event) {
+        const btn = document.getElementById('notificationBtn');
+        const popup = document.getElementById('notifPopup');
+        if (btn && !btn.contains(event.target) && !popup.classList.contains('hidden')) {
+            popup.classList.add('hidden');
+        }
+    });
+
+    // Toast Notification (Hiệu ứng nổi lên ở góc dưới màn hình)
+    function showToast(message, type) {
+        const toastContainer = document.getElementById('toastContainer') || createToastContainer();
+        
+        const toast = document.createElement('div');
+        toast.className = `transform translate-y-10 opacity-0 transition-all duration-300 flex items-center gap-3 bg-white border-l-4 ${type === 'success' ? 'border-emerald-500' : 'border-blue-500'} p-4 rounded-xl shadow-xl mb-3 w-80 relative overflow-hidden`;
+        
+        toast.innerHTML = `
+            <div class="shrink-0">
+                ${type === 'success' ? '<i data-lucide="check-circle" class="w-6 h-6 text-emerald-500"></i>' : '<i data-lucide="truck" class="w-6 h-6 text-blue-500"></i>'}
+            </div>
+            <div class="flex-1 text-sm text-gray-800">
+                ${message}
+            </div>
+        `;
+
+        toastContainer.appendChild(toast);
+        lucide.createIcons({ root: toast });
+
+        // Animate in
+        requestAnimationFrame(() => {
+            toast.classList.remove('translate-y-10', 'opacity-0');
+        });
+
+        // Tự động xóa sau 4 giây
+        setTimeout(() => {
+            toast.classList.add('translate-y-10', 'opacity-0');
+            setTimeout(() => toast.remove(), 300);
+        }, 4000);
+    }
+
+    function createToastContainer() {
+        const container = document.createElement('div');
+        container.id = 'toastContainer';
+        container.className = 'fixed bottom-4 right-4 z-50 flex flex-col items-end';
+        document.body.appendChild(container);
+        return container;
+    }
+
+    // ==========================================
+    // LOGIC CHATBOT AI ĐIỀU PHỐI
+    // ==========================================
+    let chatOpen = false;
+    
+    window.toggleChat = function() {
+        const win = document.getElementById('chatWindow');
+        chatOpen = !chatOpen;
+        if (chatOpen) {
+            win.classList.remove('hidden');
+            win.classList.add('flex');
+        } else {
+            win.classList.add('hidden');
+            win.classList.remove('flex');
+        }
+    };
+
+    window.handleChatEnter = function(e) {
+        if (e.key === 'Enter') sendChatMessage();
+    };
+
+    window.sendChatMessage = function() {
+        const input = document.getElementById('chatInput');
+        const text = input.value.trim();
+        if (!text) return;
+        
+        appendChat('user', text);
+        input.value = '';
+
+        // Giả lập bot đang "suy nghĩ"
+        setTimeout(() => {
+            const lowerText = text.toLowerCase();
+            if (lowerText.includes('thời tiết') || lowerText.includes('giao thông') || lowerText.includes('hiện tại') || lowerText.includes('check')) {
+                handleQuickReply('Sync');
+            } else {
+                appendChat('bot', 'Hiện tại tôi là trợ lý AI chuyên về Điều Phối. Hãy thử bảo tôi <b>"Kiểm tra thời tiết hiện tại"</b> để tôi setup lộ trình cho bạn nhé!');
+            }
+        }, 600);
+    };
+
+    window.handleQuickReply = function(action) {
+        if (action === 'Sync') {
+            appendChat('user', 'Hãy kiểm tra tình hình thực tế hiện tại.');
+            setTimeout(() => {
+                const now = new Date();
+                const hour = now.getHours();
+                const mins = now.getMinutes();
+                let msg = '';
+                let simValue = "1"; // Mặc định bình thường
+                
+                // Khung giờ cao điểm ở VN (7-9h sáng, 16-19h tối)
+                let isRushHour = (hour >= 7 && hour <= 9) || (hour >= 16 && hour <= 19);
+
+                if (isRushHour) {
+                    simValue = "0.2"; // Set value kẹt xe
+                    msg = `Hiện tại hệ thống định vị ghi nhận là <b>${hour}:${mins < 10 ? '0'+mins : mins}</b>, đang trong <b>khung giờ cao điểm</b> tại khu vực nội thành. Tình trạng kẹt xe nghiêm trọng trên nhiều tuyến đường! 🚗🚨`;
+                } else {
+                    // Random thời tiết nếu không phải giờ cao điểm
+                    const isRaining = Math.random() < 0.3; // 30% tỷ lệ mưa
+                    if (isRaining) {
+                        simValue = "0.5"; // Set value mưa
+                        msg = `Bây giờ là <b>${hour}:${mins < 10 ? '0'+mins : mins}</b>. Giao thông khá ổn định nhưng khu vực kho tổng đang có <b>mưa lớn</b> 🌧️, hạn chế tầm nhìn và tốc độ di chuyển của tài xế.`;
+                    } else {
+                        simValue = "1"; // Bình thường
+                        msg = `Bây giờ là <b>${hour}:${mins < 10 ? '0'+mins : mins}</b>. Thời tiết tạnh ráo, đường xá thông thoáng ☀️. Điều kiện giao hàng đang rất lý tưởng!`;
+                    }
+                }
+
+                // Gửi tin nhắn kèm Nút Áp dụng
+                const actionHtml = `
+                    ${msg}
+                    <div class="mt-3 border-t border-gray-200/60 pt-3">
+                        <button onclick="applySim('${simValue}')" class="w-full bg-blue-600 text-white px-3 py-2 rounded-xl text-xs font-bold hover:bg-blue-700 transition-colors flex items-center justify-center gap-1.5 shadow-sm">
+                            <i data-lucide="check-circle" class="w-4 h-4"></i> Áp dụng vào hệ thống
+                        </button>
+                    </div>
+                `;
+                appendChat('bot', actionHtml);
+            }, 800);
+        }
+    };
+
+    window.applySim = function(value) {
+        // Cập nhật Dropdown
+        const select = document.getElementById('weatherSim');
+        select.value = value;
+        // Gọi hàm cập nhật tốc độ xe (đã có sẵn ở trên)
+        changeWeather(); 
+        
+        appendChat('bot', '✅ Đã cập nhật môi trường mô phỏng thành công! Tốc độ của tất cả chuyến xe hiện tại đã được đồng bộ.');
+        addNotification(`AI LogiBot đã tự động đồng bộ thời tiết/giao thông thực tế!`, 'info');
+    };
+
+    function appendChat(sender, htmlContent) {
+        const body = document.getElementById('chatBody');
+        const isUser = sender === 'user';
+        
+        const msgHtml = `
+            <div class="flex gap-2 items-end ${isUser ? 'flex-row-reverse' : ''} animate-fade-in-up">
+                <div class="w-8 h-8 rounded-full ${isUser ? 'bg-gray-800 text-white' : 'bg-blue-100 text-blue-600'} flex items-center justify-center shrink-0 shadow-sm z-10">
+                    <i data-lucide="${isUser ? 'user' : 'bot'}" class="w-4 h-4"></i>
+                </div>
+                <div class="${isUser ? 'bg-gray-800 text-white rounded-br-none' : 'bg-white text-gray-700 border border-gray-100 rounded-bl-none'} p-3 rounded-2xl text-sm max-w-[85%] shadow-sm leading-relaxed relative">
+                    ${htmlContent}
+                </div>
+            </div>
+        `;
+        
+        body.insertAdjacentHTML('beforeend', msgHtml);
+        lucide.createIcons({ root: body.lastElementChild });
+        
+        // Cuộn xuống dòng tin nhắn mới nhất
+        setTimeout(() => {
+            body.scrollTo({ top: body.scrollHeight, behavior: 'smooth' });
+        }, 50);
+    }
+</script>
+</body>
+</html>
